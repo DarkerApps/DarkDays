@@ -1,4 +1,4 @@
-name: Build Dark Days APK
+name: Build Nox Days APK
 
 on:
   workflow_dispatch:
@@ -7,8 +7,7 @@ permissions:
   contents: write
 
 env:
-  APP_ID: com.priyamrai.darkdays
-  KS_PASS: darkdays-keystore-2026
+  APP_ID: com.priyamrai.noxdays
   KS_ALIAS: android
 
 jobs:
@@ -88,7 +87,7 @@ jobs:
             node "$RUNNER_TEMP/render.mjs" "$ENTRY" "$WEB_OUT"
           fi
 
-          grep -q "Dark Days" "$WEB_OUT/index.html" || { echo "index.html looks wrong"; head -c 600 "$WEB_OUT/index.html"; exit 1; }
+          grep -q "<html" "$WEB_OUT/index.html" || { echo "index.html looks wrong"; head -c 600 "$WEB_OUT/index.html"; exit 1; }
           echo "Web output: $WEB_OUT"
           echo "WEB_OUT=$WEB_ROOT/$WEB_OUT" >> "$GITHUB_ENV"
 
@@ -97,7 +96,7 @@ jobs:
           set -e
           A=android
           P=$A/app/src/main
-          J=$P/java/com/priyamrai/darkdays
+          J=$P/java/com/priyamrai/noxdays
           mkdir -p $J $P/assets/www $P/res/values $P/res/drawable $P/res/mipmap-anydpi-v26 $P/res/mipmap-xxxhdpi
 
           # web files (service worker is not needed inside the app)
@@ -124,7 +123,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "DarkDays"
+          rootProject.name = "NoxDays"
           include ":app"
           EOF
 
@@ -148,11 +147,11 @@ jobs:
           def runNumber = Integer.parseInt(System.getenv('RUN_NUMBER') ?: '1')
 
           android {
-              namespace 'com.priyamrai.darkdays'
+              namespace 'com.priyamrai.noxdays'
               compileSdk 35
 
               defaultConfig {
-                  applicationId 'com.priyamrai.darkdays'
+                  applicationId 'com.priyamrai.noxdays'
                   minSdk 24
                   targetSdk 35
                   versionCode runNumber
@@ -195,7 +194,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
-                  android:label="Dark Days"
+                  android:label="Nox Days"
                   android:icon="@mipmap/ic_launcher"
                   android:roundIcon="@mipmap/ic_launcher"
                   android:allowBackup="false"
@@ -240,7 +239,7 @@ jobs:
           EOF
 
           cat > $J/MainActivity.java <<'EOF'
-          package com.priyamrai.darkdays;
+          package com.priyamrai.noxdays;
 
           import android.app.Activity;
           import android.app.AlertDialog;
@@ -492,23 +491,36 @@ jobs:
           }
           EOF
 
-      - name: Prepare signing keystore
+      - name: Prepare signing keys
+        env:
+          SECRET_KS_PASS: ${{ secrets.KS_PASS }}
+          SECRET_KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           set -e
-          mkdir -p release-keystore
-          if [ -f release-keystore/android.keystore ]; then
-            echo "Using existing keystore from repo"
-            echo "NEW_KS=false" >> "$GITHUB_ENV"
+          KS_DIR="$RUNNER_TEMP/ks"
+          mkdir -p "$KS_DIR"
+          KS="$KS_DIR/android.keystore"
+          if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_KS_PASS" ]; then
+            echo "Using keystore from repository secrets"
+            echo "$SECRET_KEYSTORE_B64" | base64 -d > "$KS"
+            KS_PASS="$SECRET_KS_PASS"
+            echo "NEW_KEYS=false" >> "$GITHUB_ENV"
           else
-            echo "No keystore in repo, creating a new one"
-            keytool -genkeypair -v \
-              -keystore release-keystore/android.keystore \
+            echo "::warning::Secrets KS_PASS and KEYSTORE_B64 not both set. Creating NEW signing keys. Download the artifact named SECRETS-TO-COPY and save both values as repository secrets."
+            KS_PASS="$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+            echo "::add-mask::$KS_PASS"
+            keytool -genkeypair \
+              -keystore "$KS" \
               -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$KS_PASS" -keypass "$KS_PASS" \
-              -dname "CN=Priyam Rai, O=Dark Days, C=IN"
-            echo "NEW_KS=true" >> "$GITHUB_ENV"
+              -dname "CN=Priyam Rai, O=Nox Days, C=IN" > /dev/null 2>&1
+            mkdir -p secrets-to-copy
+            printf '%s' "$KS_PASS" > secrets-to-copy/KS_PASS.txt
+            base64 -w0 "$KS" > secrets-to-copy/KEYSTORE_B64.txt
+            echo "NEW_KEYS=true" >> "$GITHUB_ENV"
           fi
-          echo "KS_FILE=$GITHUB_WORKSPACE/release-keystore/android.keystore" >> "$GITHUB_ENV"
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
 
       - name: Install Android SDK pieces
         run: |
@@ -525,31 +537,32 @@ jobs:
         run: |
           cd android
           gradle assembleRelease bundleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../DarkDays.apk
-          cp app/build/outputs/bundle/release/app-release.aab ../DarkDays.aab
+          cp app/build/outputs/apk/release/app-release.apk ../NoxDays.apk
+          cp app/build/outputs/bundle/release/app-release.aab ../NoxDays.aab
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DarkDays-APK
-          path: DarkDays.apk
+          name: NoxDays-APK
+          path: NoxDays.apk
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DarkDays-AAB
-          path: DarkDays.aab
+          name: NoxDays-AAB
+          path: NoxDays.aab
 
-      - name: Upload NEW keystore (back this up!)
-        if: env.NEW_KS == 'true'
+      - name: Upload SECRETS-TO-COPY (only when new keys were created)
+        if: env.NEW_KEYS == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: android-keystore-BACK-THIS-UP
-          path: release-keystore/android.keystore
+          name: SECRETS-TO-COPY
+          path: secrets-to-copy
+          retention-days: 1
 
       - name: Publish APK to Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Dark Days build ${{ github.run_number }}
-          files: DarkDays.apk
+          name: Nox Days build ${{ github.run_number }}
+          files: NoxDays.apk
